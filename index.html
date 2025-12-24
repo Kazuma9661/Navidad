@@ -1,0 +1,589 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Navidad</title>
+  <style>
+    /* ======= Fondo azul noche ======= */
+    html, body { height: 100%; }
+    body {
+      background: #0a2342; /* Azul noche */
+      padding-top: 150px;
+      font-family: Georgia, 'Times New Roman', Times, serif;
+      margin: 0;
+      position: relative;
+      overflow: hidden; /* para los canvas de nieve/confeti */
+      color: #fff;
+    }
+
+    /* ======= Canvas de nieve (fondo) ======= */
+    #nieve {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0; /* detrás de todo */
+    }
+
+    /* ======= Canvas de confeti (frente) ======= */
+    #confeti {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none; /* no bloquea clics */
+      z-index: 5; /* por encima del regalo (z=1) y debajo del loader (z=10) */
+    }
+
+    /* ======= Loader de progreso (overlay) ======= */
+    .loader {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 35, 66, 0.95); /* azul noche más opaco */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 10; /* por encima de todo */
+      text-align: center;
+    }
+    .loader h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0.5px;
+      color: #fff;
+    }
+    .progress {
+      width: min(420px, 80vw);
+      height: 12px;
+      background: rgba(255,255,255,0.18);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.35);
+    }
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #36c, #4e9, #36c);
+      background-size: 200% 100%;
+      animation: shimmer 2s linear infinite;
+      transition: width 0.18s ease;
+    }
+    @keyframes shimmer {
+      0% { background-position: 0% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .progress-text {
+      font-size: 14px;
+      opacity: 0.9;
+      color: #fff;
+    }
+
+    /* ======= Contenedor del regalo ======= */
+    .regalo-wrap {
+      position: relative;
+      z-index: 1; /* encima de la nieve, debajo del confeti/loader */
+    }
+    .regalo-wrap.hidden {
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .regalo-wrap.visible {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity 0.35s ease;
+    }
+
+    .regalo {
+      width: 410px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    /* ======= Indicaciones arriba de la caja ======= */
+    .indicacion {
+      color: #fff;
+      text-align: center;
+      line-height: 1.3;
+      margin-bottom: 12px;
+      user-select: none;
+      pointer-events: none; /* NO recibe clics */
+      opacity: 1;
+      transition: opacity 0.25s ease;
+    }
+    .indicacion .linea1 { font-size: 20px; font-weight: 600; }
+    .indicacion .linea2 { font-size: 16px; opacity: 0.9; }
+    .regalo.hover .indicacion { opacity: 0; }
+
+    /* ======= Caja y tapa ======= */
+    .caja, .tapa {
+      background:
+        radial-gradient(circle, white 10%, transparent 15.1%),
+        radial-gradient(circle, white 7%, transparent 15.1%),
+        #f80000;
+      background-position: 0 0, 25px 25px;
+      background-size: 50px 50px;
+      position: relative;
+      margin: 0 auto;
+    }
+
+    .caja {
+      width: 400px;
+      height: 250px;
+      cursor: pointer; /* Clic en la caja abre/cierra */
+    }
+
+    .tapa {
+      width: 400px;
+      height: 70px;
+      box-shadow: 1px 2px 3px rgba(0,0,0,0.2);
+      z-index: 1;
+      padding: 0 2px;
+      background-color: #f80000;
+      top: 0;
+      left: 0;
+      transition:
+        top ease-out 0.5s,
+        left ease-out 0.5s,
+        transform ease-out 0.5s;
+      cursor: pointer; /* Clic en la tapa */
+    }
+
+    .caja span, .tapa span {
+      position: absolute;
+      display: block;
+      background: rgba(239, 184, 16, 0.8); /* dorado de la cinta */
+      box-shadow: 1px 2px 3px rgba(0,0,0,0.1);
+    }
+
+    .caja span:first-child { width: 100%; height: 60px; top: 80px; }
+    .caja span:last-child, .tapa span { width: 60px; height: 100%; left: 170px; }
+    .tapa span { left: 172px; }
+
+    /* ====== Área del mensaje (VACÍA, se mantiene para no alterar el layout) ====== */
+    .promo {
+      font-size: 30px;
+      color: white;
+      text-align: center;
+      position: relative;
+      height: 0;        /* se mantiene para no alterar el layout */
+      top: 10px;
+      transition: all ease-out 0.7s;
+    }
+
+    /* Estado "abierto" por clic (.hover activada por JS) */
+    .regalo.hover .tapa {
+      top: -100px;
+      transform: rotateZ(10deg);
+      left: 10px;
+    }
+    .regalo.hover .promo { top: -80px; }
+
+    /* ======= Overlay transparente (mensaje de Navidad) ======= */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 35, 66, 0.55); /* capa translúcida */
+      backdrop-filter: blur(1px);          /* suave (fallback si no soporta) */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.3s ease, visibility 0.3s ease;
+    }
+    .overlay.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    .dialog {
+      width: min(520px, 92vw);
+      padding: 20px 18px;
+      border-radius: 14px;
+      text-align: center;
+      color: #fff;
+      /* vidrio translúcido */
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+    .dialog h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      letter-spacing: 0.3px;
+    }
+    .dialog p {
+      margin: 0 0 14px;
+      font-size: 16px;
+      line-height: 1.5;
+      opacity: 0.95;
+    }
+    .dialog .btn-cerrar {
+      display: inline-block;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.35);
+      color: #fff;
+      background: rgba(255, 255, 255, 0.15);
+      cursor: pointer;
+      font-weight: 600;
+      transition: filter 0.2s ease, background 0.2s ease;
+    }
+    .dialog .btn-cerrar:hover {
+      filter: brightness(1.05);
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    /* ======= Responsive ======= */
+    @media (max-width: 480px) {
+      body { padding-top: 80px; }
+      .regalo { width: 310px; }
+      .caja, .tapa { width: 300px; }
+      .caja { height: 200px; }
+
+      .indicacion { margin-bottom: 10px; }
+      .indicacion .linea1 { font-size: 18px; }
+      .indicacion .linea2 { font-size: 14px; }
+
+      .caja span:first-child { height: 50px; top: 70px; }
+      .caja span:last-child, .tapa span { width: 50px; left: 125px; }
+      .tapa span { left: 127px; }
+
+      .promo { font-size: 24px; }
+      .regalo.hover .tapa { top: -80px; }
+      .regalo.hover .promo { top: -60px; }
+
+      .dialog { width: min(460px, 94vw); padding: 18px 16px; }
+      .dialog h2 { font-size: 20px; }
+      .dialog p { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Nieve de fondo -->
+  <canvas id="nieve" aria-hidden="true"></canvas>
+  <!-- Confeti (frente) -->
+  <canvas id="confeti" aria-hidden="true"></canvas>
+
+  <!-- Loader de progreso -->
+  <div class="loader" role="dialog" aria-live="polite" aria-label="Cargando contenido">
+<p>🎁✨🎅💝</p>
+    <h1>Preparando tu sorpresa navideña…</h1>
+    <div class="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" role="progressbar">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div class="progress-text" id="progressText">0%</div>
+  </div>
+
+  <!-- Overlay transparente con mensaje -->
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="tituloDialogo" aria-describedby="cuerpoDialogo">
+    <div class="dialog">
+      <h2 id="tituloDialogo">Ho Ho ho! ¡Feliz Navidad Evelyn🎅🎄</h2>
+      <p id="cuerpoDialogo">Disfruta de esta Nochebuena en familia y sonríe mucho. Te envío un abrazo enorme, lleno de cariño y buenos deseos 🤗🥰</p>
+      <button type="button" class="btn-cerrar" id="btnCerrarOverlay" aria-label="Cerrar mensaje">Cerrar</button>
+    </div>
+  </div>
+
+  <!-- Contenedor del regalo (oculto al inicio) -->
+  <div class="regalo-wrap hidden" id="regaloWrap">
+    <div class="regalo" aria-label="Regalo navideño" id="regalo">
+      <!-- Indicaciones (no clickeables) -->
+      <div class="indicacion">
+        <div class="linea1">Doñita toca el regalo 🎄</div>
+        <div class="linea2">para descubrir el mensaje ✨</div>
+      </div>
+
+      <!-- Tapa y caja -->
+      <div class="tapa" aria-hidden="true"><span></span></div>
+
+      <!-- Área del mensaje (vacía) -->
+      <div class="promo" aria-live="polite"></div>
+
+      <div class="caja" aria-hidden="true">
+        <span></span>
+        <span></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== Abrir/cerrar SOLO al hacer clic en tapa o caja ======
+    const regalo       = document.getElementById('regalo');
+    const tapa         = regalo.querySelector('.tapa');
+    const caja         = regalo.querySelector('.caja');
+    const regaloWrap   = document.getElementById('regaloWrap');
+
+    // ====== Overlay ======
+    const overlay      = document.getElementById('overlay');
+    const btnCerrar    = document.getElementById('btnCerrarOverlay');
+    let lastFocus      = null; // para accesibilidad (volver el foco)
+
+    // ====== Confeti ======
+    const confetiCanvas = document.getElementById('confeti');
+    const confetiCtx    = confetiCanvas.getContext('2d');
+    let confetiAnimId   = null;
+
+    function resizeConfeti() {
+      confetiCanvas.width  = window.innerWidth;
+      confetiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeConfeti, { passive: true });
+    resizeConfeti();
+
+    const coloresConfeti = [
+      '#f94144', '#f3722c', '#f8961e', '#f9844a', '#f9c74f',
+      '#90be6d', '#43aa8b', '#577590', '#ef476f', '#ffd166',
+      '#06d6a0', '#118ab2', '#8338ec', '#fb5607'
+    ];
+
+    function confettiBurst(options = {}) {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) return;
+
+      const { cantidad = 180, duracion = 3000 } = options;
+      const W = confetiCanvas.width, H = confetiCanvas.height;
+      const particulas = [];
+
+      const origenX = W / 2;
+      const origenY = Math.max(80, H * 0.25);
+
+      for (let i = 0; i < cantidad; i++) {
+        const color = coloresConfeti[Math.floor(Math.random() * coloresConfeti.length)];
+        const size  = Math.random() * 6 + 4;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 6 + 4;
+        const vx    = Math.cos(angle) * speed;
+        const vy    = Math.sin(angle) * speed - (Math.random() * 2 + 2);
+        const spin  = (Math.random() - 0.5) * 0.2;
+        const type  = Math.random() < 0.7 ? 'rect' : 'circle';
+
+        particulas.push({
+          x: origenX + (Math.random() * 120 - 60),
+          y: origenY + (Math.random() * 40 - 20),
+          vx, vy,
+          w: size, h: size * (Math.random() * 0.6 + 0.7),
+          a: Math.random() * Math.PI,
+          spin,
+          g: 0.08,
+          drag: 0.995,
+          alpha: 1,
+          decay: Math.random() * 0.004 + 0.002,
+          color,
+          type
+        });
+      }
+
+      const start = performance.now();
+
+      function frame(now) {
+        const elapsed = now - start;
+        if (elapsed > duracion) {
+          confetiCtx.clearRect(0, 0, W, H);
+          cancelAnimationFrame(confetiAnimId);
+          confetiAnimId = null;
+          return;
+        }
+
+        confetiCtx.clearRect(0, 0, W, H);
+        for (const p of particulas) {
+          p.vx *= p.drag;
+          p.vy *= p.drag;
+          p.vy += p.g;
+          p.x  += p.vx;
+          p.y  += p.vy;
+          p.a  += p.spin;
+          p.alpha = Math.max(0, p.alpha - p.decay);
+
+          confetiCtx.save();
+          confetiCtx.globalAlpha = p.alpha;
+          confetiCtx.translate(p.x, p.y);
+          confetiCtx.rotate(p.a);
+          confetiCtx.fillStyle = p.color;
+
+          if (p.type === 'rect') {
+            confetiCtx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+          } else {
+            confetiCtx.beginPath();
+            confetiCtx.arc(0, 0, p.w/2, 0, Math.PI * 2);
+            confetiCtx.fill();
+          }
+          confetiCtx.restore();
+        }
+
+        confetiAnimId = requestAnimationFrame(frame);
+      }
+
+      confetiAnimId = requestAnimationFrame(frame);
+    }
+
+    // Mostrar/ocultar overlay (con foco accesible)
+    function mostrarOverlay() {
+      lastFocus = document.activeElement;
+      overlay.classList.add('show');
+      btnCerrar.focus();
+    }
+
+    // === NUEVO: función para cerrar la caja (quitar .hover) ===
+    function cerrarRegalo() {
+      regalo.classList.remove('hover');
+    }
+
+    function ocultarOverlay() {
+      overlay.classList.remove('show');
+      cerrarRegalo(); // <-- al cerrar overlay, también cerramos la caja
+      if (lastFocus && typeof lastFocus.focus === 'function') {
+        lastFocus.focus();
+      }
+    }
+
+    // Cerrar overlay con botón, ESC, o clic en fondo
+    btnCerrar.addEventListener('click', ocultarOverlay);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) ocultarOverlay(); // clic fuera del cuadro
+    });
+    document.addEventListener('keydown', (e) => {
+      if (overlay.classList.contains('show') && e.key === 'Escape') {
+        ocultarOverlay();
+      }
+    });
+
+    function toggleRegalo() {
+      const seAbrira = !regalo.classList.contains('hover'); // true si vamos a abrir
+      regalo.classList.toggle('hover');
+
+      if (seAbrira) {
+        confettiBurst({ cantidad: 180, duracion: 3000 });
+        // Mostramos el overlay con un pequeño desfase para sincronizar con la tapa
+        setTimeout(mostrarOverlay, 300);
+      } else {
+        // Si el usuario cierra la caja manualmente, ocultamos overlay si estuviera abierto
+        if (overlay.classList.contains('show')) ocultarOverlay();
+      }
+      // El texto de indicación se oculta/muestra vía CSS .regalo.hover .indicacion
+    }
+
+    tapa.addEventListener('click', toggleRegalo);
+    caja.addEventListener('click', toggleRegalo);
+
+    // Accesibilidad por teclado
+    [tapa, caja].forEach(el => {
+      el.setAttribute('tabindex', '0');
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleRegalo();
+        }
+      });
+    });
+
+    // ====== Loader de progreso ======
+    const loader       = document.querySelector('.loader');
+    const progressBar  = document.getElementById('progressBar');
+    const progressText = document.getElementById('progressText');
+    const progressRole = document.querySelector('.progress');
+
+    let progreso = 0;
+    let intervalo = null;
+
+    function iniciarCarga() {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const paso   = reduceMotion ? 8 : 4;         // % por tick
+      const cadaMs = reduceMotion ? 120 : 160;     // tiempo por tick
+
+      intervalo = setInterval(() => {
+        progreso = Math.min(100, progreso + paso);
+        progressBar.style.width = progreso + '%';
+        progressText.textContent = progreso + '%';
+        progressRole.setAttribute('aria-valuenow', progreso);
+
+        if (progreso >= 100) {
+          clearInterval(intervalo);
+          // Ocultar loader y mostrar el regalo
+          loader.style.display = 'none';
+          regaloWrap.classList.remove('hidden');
+          requestAnimationFrame(() => {
+            regaloWrap.classList.add('visible');
+          });
+        }
+      }, cadaMs);
+    }
+
+    document.addEventListener('DOMContentLoaded', iniciarCarga);
+
+    // ====== Nieve de fondo ======
+    (function nieveFondo() {
+      const canvas = document.getElementById('nieve');
+      const ctx = canvas.getContext('2d');
+
+      let copos = [];
+      let animando = true;
+
+      const mediaReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+      function actualizarPreferencia() {
+        animando = !mediaReduce.matches;
+        if (!animando) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      mediaReduce.addEventListener?.('change', actualizarPreferencia);
+      actualizarPreferencia();
+
+      function ajustarTamaño() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        const cantidad = Math.min(160, Math.floor(canvas.width / 8));
+        copos = Array.from({ length: cantidad }, () => nuevoCopo());
+      }
+
+      function nuevoCopo() {
+        const r = Math.random() * 2 + 1;
+        return {
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r,
+          velY: Math.random() * 0.6 + 0.4,
+          velX: Math.random() * 0.4 - 0.2,
+          oscil: Math.random() * 2 * Math.PI,
+          brillo: Math.random() * 0.3 + 0.7
+        };
+      }
+
+      function dibujar() {
+        if (!animando) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        for (const f of copos) {
+          f.oscil += 0.01;
+          f.x += Math.sin(f.oscil) * 0.3 + f.velX;
+          f.y += f.velY;
+
+          if (f.y - f.r > canvas.height) {
+            f.y = -10;
+            f.x = Math.random() * canvas.width;
+            f.velY = Math.random() * 0.6 + 0.4;
+            f.velX = Math.random() * 0.4 - 0.2;
+          }
+
+          ctx.globalAlpha = f.brillo;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(dibujar);
+      }
+
+      window.addEventListener('resize', ajustarTamaño, { passive: true });
+      ajustarTamaño();
+      requestAnimationFrame(dibujar);
+    })();
+  </script>
+</body>
+</html>
